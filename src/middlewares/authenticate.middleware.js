@@ -30,8 +30,7 @@ export const authenticate = async (req, _, next) => {
     }
 
     // get the roles from the active user's session.
-    const roles=getSession?.user?.userRoles?.map((role)=>role?.roleName);
-
+     const roles=getSession?.user?.userRoles?.map((item)=>item?.role?.roleName);
 
     // get the permission from the active user's session.
     // the fetched permissions is stored in a Set for storing the unique permission.
@@ -40,7 +39,7 @@ export const authenticate = async (req, _, next) => {
         getSession?.user?.userRoles?.flatMap(
             ({role})=>
                 role.rolePermissions.map(
-                    (permission)=>permission.permissionCode
+                    (item)=>item.permission.permissionCode
             )
         )
     )];

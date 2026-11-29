@@ -30,7 +30,7 @@ app.use(rateLimit({
 }));
 
 app.use("/api/v1/auth", authRoutes);
-app.use("/api/v1/auth",roleRoutes);
+app.use("/api/v1/roles",roleRoutes);
 
 // Protected example API
 // app.get(

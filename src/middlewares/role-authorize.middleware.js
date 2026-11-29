@@ -3,7 +3,7 @@ import {ErrorCode} from "../enums/errorcode.enum.js";
 
 
 export const requiredRoles=(...roles)=>{
-  return (req,res,next)=>{
+  return (req,_,next)=>{
     
     // check the req.auth is present or not 
       if(!req.auth){

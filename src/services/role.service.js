@@ -1,4 +1,5 @@
-import { ErrorCode } from "../enums/errorcode.enum";
+import { ErrorCode } from "../enums/errorcode.enum.js";
+import roleRepository from "../repositories/role.repository.js";
 import AppError from "../utils/app-error.utils.js";
 
 class RoleService{
@@ -42,7 +43,7 @@ class RoleService{
         return getAllRolesInfo;
     }
 
-    ‎assignRoleToUser=async(userId,roleId)=>{
+    assignRoleToUser=async(userId,roleId)=>{
         if(!userId || typeof userId!=="string"){
             throw new AppError("user id is missing or invalid user id",400,ErrorCode.BAD_REQUEST);
         }
@@ -53,7 +54,7 @@ class RoleService{
         return assignedRoleToUserInfo;
     }
     
-‎    revokeRoleFromUser=async(userId,roleId)=>{
+    revokeRoleFromUser=async(userId,roleId)=>{
         if(!userId || typeof userId!=="string"){
             throw new AppError("user id is missing or invalid user id",400,ErrorCode.BAD_REQUEST);
         }

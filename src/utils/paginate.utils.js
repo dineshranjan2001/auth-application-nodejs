@@ -1,4 +1,4 @@
-export async function paginate=(model,args={},options={}){
+export async function paginate(model,args={},options={}){
   const {
     page=1,
     limit=10,
@@ -9,16 +9,18 @@ export async function paginate=(model,args={},options={}){
     allowedSortFields=['createdAt']
   }=options;
 
-  const pageInt=Math.max(1,Number(page)|| 1);
-  const limitInt=Math.min(100,Math.max(1,Number(limit)|| 10));
-  const skip=(pageInt-1)*limitInt;
+  const parsedPage=parseInt(page);
+  const parsedLimit=parseInt(limit);
+  const currentPage=Math.max(1, Number.isNaN(parsedPage) ? 1 : parsedPage);
+  const currentLimit=Math.min(100,Number.isNaN(parsedLimit) ? 10 : parsedLimit);
+  const skip=(currentPage-1)*currentLimit;
 
 
   // dynamic search condition (OR across searchable fields)
-  const searchCondition=search && searFields.length>0?{
+  const searchCondition=search && searchFields.length>0?{
     OR:searchFields.map((field)=>({
       [field]:{contains:search,mode:'insensitive'}
-    }));
+    }))
   }:{};
   
   //Combine base `where` filters with search condition
@@ -35,23 +37,23 @@ export async function paginate=(model,args={},options={}){
         ...args,
         where,
         skip,
-        take:limitInt,
+        take:currentLimit,
         orderBy:{[validatedSortField]:validatedSortOrder}
       }),
     model.count({ where }),
   ]);
 
-  const totalPages=Math.ceil(totalRecords/limitInt);
+  const totalPages=Math.ceil(totalRecords/currentLimit);
 
   return{
     data,
     meta:{
       totalRecords,
       totalPages,
-      currentPage:pageInt,
-      limit:limitInt,
-      hasNextPage:pageInt<totalPages,
-      hasPreviousPage:pageInt>1
+      currentPage,
+      limit:currentLimit,
+      hasNextPage:currentPage<totalPages,
+      hasPreviousPage:currentPage>1
     }
   }
   
