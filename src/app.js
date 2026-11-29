@@ -32,20 +32,6 @@ app.use(rateLimit({
 app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/roles",roleRoutes);
 
-// Protected example API
-// app.get(
-//     "/api/v1/profile",
-//     authenticate,
-//     (req, res) => {
-//         res.status(200).json({
-//             success: true,
-//             data: {
-//                 userId: req.auth?.userId,
-//             },
-//         });
-//     }
-// );
-
 app.use(errorHandler);
 
 export default app;
