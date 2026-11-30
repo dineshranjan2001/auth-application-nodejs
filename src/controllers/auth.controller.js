@@ -55,7 +55,7 @@ class AuthController {
         if (refreshToken) {
             await authService.logout(refreshToken);
         }
-         clearRefreshTokenCookie(res,{
+        clearRefreshTokenCookie(res,{
             path:"/api/v1/auth"
         });
         return res.status(200).json({
