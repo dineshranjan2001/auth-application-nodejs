@@ -6,6 +6,8 @@ This document describes the authentication and session-management flow implement
 
 The authentication system uses:
 
+- **Authentication:** Validates user credentials, access tokens, and active sessions.
+- **Authorization (RBAC):** Restricts authenticated users based on assigned roles and permissions.
 - **Access Token:** JWT-based authentication for accessing protected APIs.
 - **Refresh Token:** Secure, opaque token used to generate new access tokens.
 - **Refresh Token Rotation:** Every successful refresh operation generates a new refresh token and invalidates the previous one.
@@ -47,6 +49,7 @@ Client (Browser / Postman)
     Middleware Layer
     - Request Validation
     - Authentication
+    - Authorization (Role / Permission Checks)
     - Rate Limiting
           |
           v
@@ -81,11 +84,15 @@ Client (Browser / Postman)
 
 ## 3. Database Design
 
-The authentication system maintains three primary entities:
+The authentication and authorization system maintains the following entities:
 
 1. User
 2. Session
 3. RefreshToken
+4. Role
+5. Permission
+6. UserRole (user-to-role association)
+7. RolePermission (role-to-permission association)
 
 ### 3.1 User
 
@@ -916,6 +923,474 @@ The following security measures are important for production deployment:
 
 This authentication implementation provides a session-based authentication lifecycle with JWT access tokens and rotating opaque refresh tokens.
 
-It includes secure password handling, device-aware sessions, refresh-token hashing, token rotation, reuse detection, concurrent refresh protection, individual logout, logout-all, and centralized error handling.
+It includes secure password handling, device-aware sessions, refresh-token hashing, token rotation, reuse detection, concurrent refresh protection, individual logout, logout-all, centralized error handling, role-based access control, and permission-based authorization.
 
-The design aims to provide secure session management while keeping authentication logic separated into maintainable application layers.s
+The design aims to provide secure session management and authorization while keeping authentication and authorization logic separated into maintainable application layers.
+
+---
+
+## 21. Authorization Overview (RBAC)
+
+Authentication and authorization are separate responsibilities:
+
+| Security layer | Question answered | Example |
+|---|---|---|
+| Authentication | Who is making the request? | A valid user with an active session |
+| Authorization | What is the user allowed to do? | The user can `leave:approve` but cannot `user:delete` |
+
+A user must pass authentication before authorization checks are evaluated.
+
+### Authorization flow
+
+```text
+Incoming Request
+      |
+      v
+Authentication Middleware
+- Verify JWT
+- Validate session
+- Validate user is active
+      |
+      v
+Attach authenticated identity
+(req.auth)
+      |
+      v
+Authorization Middleware
+- Check required role, if applicable
+- Check required permission(s)
+      |
+      v
+Controller / Service
+      |
+      v
+Business operation
+```
+
+If authentication fails, the request receives `401 Unauthorized`.
+
+If the user is authenticated but lacks the required authorization, the request receives `403 Forbidden`.
+
+---
+
+## 22. Role and Permission Concepts
+
+### 22.1 Role
+
+A role represents a named collection of access responsibilities within the application.
+
+Examples:
+
+| Role | Purpose |
+|---|---|
+| `SUPER_ADMIN` | Highest-level administrative access |
+| `ADMIN` | Application administration |
+| `HR` | Human-resources operations |
+| `MANAGER` | Management operations |
+| `EMPLOYEE` | Standard employee capabilities |
+
+Roles are assigned to users according to the application's administrative/business rules. A user may have more than one role if the system supports multiple role assignments.
+
+### 22.2 Permission
+
+A permission describes a specific capability/action in a module or feature. Permissions should be derived from the application's modules, features, and operations rather than created arbitrarily.
+
+Recommended naming convention:
+
+```text
+<module>:<action>
+```
+
+For permissions that distinguish ownership:
+
+```text
+<module>:<action>:<scope>
+```
+
+Examples:
+
+| Permission | Meaning |
+|---|---|
+| `user:create` | Create users |
+| `user:read` | View users |
+| `user:update` | Update users |
+| `user:delete` | Delete users |
+| `employee:read` | View employee records |
+| `employee:read:own` | View only the current user's employee record |
+| `attendance:create` | Create attendance records |
+| `attendance:read` | View attendance records |
+| `attendance:read:own` | View the current user's attendance |
+| `leave:apply` | Apply for leave |
+| `leave:approve` | Approve leave requests |
+| `leave:reject` | Reject leave requests |
+| `report:read` | View reports |
+| `report:export` | Export reports |
+| `settings:update` | Update application settings |
+
+Permission names should describe capabilities, not frontend screens or UI buttons.
+
+### 22.3 Relationship between roles and permissions
+
+Roles group permissions. Users receive roles; permissions are granted to roles.
+
+```text
+User
+  |
+  | assigned role(s)
+  v
+Role
+  |
+  | granted permission(s)
+  v
+Permission
+```
+
+This avoids assigning every individual permission directly to every user and makes access easier to maintain centrally.
+
+The database uses association entities for these relationships:
+
+- `UserRole`: associates users with roles.
+- `RolePermission`: associates roles with permissions.
+
+The seed process initializes users, roles, and permissions. Role assignment and permission assignment are separate operations and are not performed by the seed described in the current setup.
+
+---
+
+## 23. Authorization Middleware
+
+Authorization checks are implemented as reusable middleware and can be applied to routes without placing authorization logic inside every controller.
+
+### 23.1 Authentication middleware
+
+The authentication middleware is responsible for:
+
+1. Extracting the Bearer access token.
+2. Verifying the JWT signature, issuer, audience, and expiration.
+3. Extracting the user ID (`sub`) and session ID (`sid`).
+4. Checking that the associated session is valid and active.
+5. Checking that the user account is active.
+6. Loading the user's assigned roles and effective permissions, according to the current implementation.
+7. Attaching authentication context to `req.auth`.
+
+Example request context:
+
+```js
+req.auth = {
+    userId: "user-uuid",
+    sessionId: "session-uuid",
+    roles: ["HR"],
+    permissions: [
+        "employee:read",
+        "employee:update",
+        "attendance:read",
+        "leave:approve"
+    ]
+};
+```
+
+This context is created by server-side authentication middleware. Clients must not be trusted to submit their own role or permission values.
+
+### 23.2 Permission middleware
+
+The permission middleware checks whether the authenticated user has the permission(s) required by the route.
+
+Conceptual usage:
+
+```js
+requirePermission("employee:read")
+```
+
+A route may require multiple permissions. The middleware's configured behavior should be explicit—for example, requiring all supplied permissions versus accepting any one of them.
+
+### 23.3 Role middleware
+
+The role middleware checks whether the authenticated user has one of the explicitly permitted roles.
+
+Conceptual usage:
+
+```js
+requireRole("ADMIN", "HR")
+```
+
+This is useful when a business operation is restricted to a particular role, even if other roles happen to have similar permissions.
+
+### 23.4 Combining role and permission checks
+
+Role and permission checks can be composed on the same route.
+
+Conceptual example:
+
+```js
+router.delete(
+    "/:id",
+    authenticate,
+    requireRole("ADMIN"),
+    requirePermission("user:delete"),
+    userController.deleteUser
+);
+```
+
+This example requires the request to pass authentication, the role check, and the permission check. Each middleware must pass before the controller executes.
+
+For most feature-based authorization, prefer permission checks. Use role checks when a specific role is genuinely required by the business rule. Avoid unnecessary role restrictions that duplicate permission checks.
+
+
+### 23.5 Route usage examples
+
+The following examples show how the authorization middleware can be composed on application routes. They demonstrate middleware usage only; they do not add new endpoint definitions to the API endpoint summary.
+
+#### Example A: Permission-based authorization
+
+Use `requirePermission()` when access should depend on a capability, regardless of the user's role name.
+
+```js
+import { Router } from "express";
+import { authenticate } from "../middlewares/authenticate.middleware.js";
+import { requirePermission } from "../middlewares/authorize.middleware.js";
+import userController from "../controllers/user.controller.js";
+
+const router = Router();
+
+router.get(
+    "/",
+    authenticate,
+    requirePermission("user:read"),
+    userController.getAllUsers
+);
+
+router.post(
+    "/",
+    authenticate,
+    requirePermission("user:create"),
+    userController.createUser
+);
+
+router.patch(
+    "/:id",
+    authenticate,
+    requirePermission("user:update"),
+    userController.updateUser
+);
+
+router.delete(
+    "/:id",
+    authenticate,
+    requirePermission("user:delete"),
+    userController.deleteUser
+);
+
+export default router;
+```
+
+In this example, any authenticated user whose effective permissions include the required permission can proceed. The middleware does not require the user to have a particular role name.
+
+#### Example B: Role-based authorization
+
+Use `requireRole()` when the business rule explicitly restricts an operation to one or more named roles.
+
+```js
+import { Router } from "express";
+import { authenticate } from "../middlewares/authenticate.middleware.js";
+import { requireRole } from "../middlewares/authorize.middleware.js";
+import managementController from "../controllers/management.controller.js";
+
+const router = Router();
+
+router.get(
+    "/overview",
+    authenticate,
+    requireRole("ADMIN", "HR"),
+    managementController.getOverview
+);
+
+export default router;
+```
+
+Here, the user must be authenticated and must have either the `ADMIN` or `HR` role. The role middleware checks for any one of the listed roles.
+
+#### Example C: Combining role-based and permission-based authorization
+
+Both middleware functions can be used on the same route when the business rule requires both conditions.
+
+```js
+router.delete(
+    "/:id",
+    authenticate,
+    requireRole("ADMIN"),
+    requirePermission("user:delete"),
+    userController.deleteUser
+);
+```
+
+The request must pass all three middleware stages:
+
+1. `authenticate` verifies the access token, session, and active user.
+2. `requireRole("ADMIN")` verifies that the user has the `ADMIN` role.
+3. `requirePermission("user:delete")` verifies that the user has the required permission.
+
+If any check fails, the controller is not executed. This is a logical AND: the user must satisfy both the role and permission requirements.
+
+#### Example D: Own-resource permission and service-level ownership check
+
+A permission such as `employee:read:own` expresses the capability to read one's own employee record. It does not, by itself, prove that a requested record belongs to the current user.
+
+```js
+router.get(
+    "/:id",
+    authenticate,
+    requirePermission("employee:read:own"),
+    employeeController.getEmployeeProfile
+);
+```
+
+The service must still constrain the database lookup using the authenticated user's identity. Conceptually:
+
+```js
+const employee = await prisma.employee.findFirst({
+    where: {
+        id: employeeId,
+        userId: req.auth.userId,
+    },
+});
+```
+
+Adapt the model and relation field names to the actual Prisma schema. Do not rely on a client-supplied user ID to enforce ownership.
+
+#### Example E: Permission checks for different application modules
+
+The same permission middleware can protect different modules by using their corresponding permission codes.
+
+```js
+// Attendance
+router.get(
+    "/attendance",
+    authenticate,
+    requirePermission("attendance:read"),
+    attendanceController.getAttendance
+);
+
+// Leave approval
+router.patch(
+    "/leave/:id/approve",
+    authenticate,
+    requirePermission("leave:approve"),
+    leaveController.approveLeave
+);
+
+// Reports
+router.get(
+    "/reports",
+    authenticate,
+    requirePermission("report:read"),
+    reportController.getReports
+);
+
+// Settings
+router.patch(
+    "/settings",
+    authenticate,
+    requirePermission("settings:update"),
+    settingsController.updateSettings
+);
+```
+
+These are illustrative route-protection examples. The controller names, route paths, and Prisma model fields should be adapted to the actual application. They do not imply that these APIs have already been implemented.
+
+#### Middleware behavior summary
+
+| Middleware | Check performed | When to use |
+|---|---|---|
+| `authenticate` | Validates identity, JWT, session, and active user | Before protected operations |
+| `requireRole("ADMIN")` | Checks whether the user has the specified role | Role-specific business restrictions |
+| `requirePermission("user:delete")` | Checks whether the user has the specified permission | Feature/action-level authorization |
+
+In the current middleware design, multiple permissions passed to `requirePermission()` are checked using an all-required (`every`) rule. Multiple role names passed to `requireRole()` are checked using an any-match (`some`) rule. Keep this behavior in mind when composing middleware.
+
+
+---
+
+## 24. Examples of Implemented Authorization Features
+
+These examples illustrate how the authorization middleware is used with application modules. They are route-protection examples, not a new API endpoint specification.
+
+### User management
+
+- Creating users requires `user:create`.
+- Viewing user records requires `user:read`.
+- Updating users requires `user:update`.
+- Deleting users requires `user:delete`.
+
+### Employee management
+
+- HR staff with `employee:create` can create employee records.
+- Users with `employee:read` can access employee records within the scope permitted by business rules.
+- Users with `employee:read:own` can access their own profile only.
+- Updating employee records requires the relevant update permission and resource-level checks.
+
+### Attendance
+
+- Attendance creation or correction requires the corresponding create/update permissions.
+- Users with `attendance:read` may view records permitted by their role and organizational scope.
+- Users with `attendance:read:own` can view their own attendance records.
+
+### Leave management
+
+- Employees with `leave:apply` can submit leave requests.
+- Users with `leave:approve` can approve leave requests.
+- Users with `leave:reject` can reject leave requests.
+- `leave:read:own` limits viewing to the requester's own leave records.
+
+### Reports and settings
+
+- Report access is controlled by `report:read`.
+- Export operations require `report:export`.
+- Settings changes require `settings:update`.
+
+Permission checks are not a replacement for resource-level authorization. For example, `employee:read:own` must still ensure the requested employee record belongs to the authenticated user. Similar ownership, department, or tenant restrictions must be enforced in the service or database query.
+
+---
+
+## 25. Authorization Error Behavior
+
+| Scenario | Expected result |
+|---|---|
+| No access token | `401 Unauthorized` |
+| Invalid or expired access token | `401 Unauthorized` |
+| Revoked or expired session | `401 Unauthorized` |
+| Inactive user | `401 Unauthorized` |
+| Authenticated user lacks required role | `403 Forbidden` |
+| Authenticated user lacks required permission | `403 Forbidden` |
+| User has permission but fails resource ownership check | `403 Forbidden` or the application's deliberate resource-hiding response policy |
+
+Authorization failures should use the centralized error-handling mechanism and the application's standard error response structure. They should not bypass the global error handler.
+
+---
+
+## 26. Authorization Security Considerations
+
+1. Assign roles and permissions only through trusted server-side logic or authorized administrative workflows.
+2. Never trust role or permission values supplied by a client request.
+3. Protect administrative role/permission changes with appropriate authorization.
+4. Use least privilege: grant only permissions needed for the user's responsibilities.
+5. Prefer permissions for feature/action checks rather than hardcoding role names throughout controllers.
+6. Use role checks only where a business rule explicitly requires a role.
+7. Enforce ownership, department, organization, or tenant scope in service/database queries.
+8. Return `403 Forbidden` for authenticated users who are not authorized, unless a deliberate resource-hiding policy applies.
+9. Ensure authorization data is loaded from a trusted source and that changes take effect according to the application's permission-refresh strategy.
+10. Do not include sensitive permission-management details or secrets in access-token payloads.
+11. Review permission definitions whenever a module or feature is added, modified, or removed.
+12. Keep user-role and role-permission assignment operations auditable, particularly for administrative changes.
+
+---
+
+## 27. Important Authentication and Authorization Notes
+
+- Authentication establishes the user's identity and validates their session.
+- Authorization determines the user's allowed actions.
+- Access tokens contain identity/session claims; roles and permissions are resolved by server-side logic in the current design.
+- Roles group permissions.
+- Permissions represent module-level actions and, where needed, scopes such as own-record access.
+- Authorization middleware protects routes before controller execution.
+- Resource ownership and business-level access restrictions must still be checked by the service layer.
+- The seed initializes users, roles, and permissions; it does not create user-role or role-permission assignments in the current seed setup.
+- Unauthorized authentication requests return `401`; authenticated authorization failures return `403`.

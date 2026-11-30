@@ -2,19 +2,43 @@ import { prisma } from "../configs/prisma-client.config.js";
 
 class AuthRepository {
   register = async (userData) => {
-    const createdUserData = await prisma.user.create({
-      data: userData,
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        isActive: true,
-        createdAt: true,
-        updatedAt: true,
-      },
+    const result = await prisma.$transaction(async (tx) => {
+      
+      //create user data
+      const createdUserdata = await tx.user.create({
+        data: userData,
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          isActive: true,
+          createdAt: true,
+          updatedAt: true,
+        }
+      });
+
+      // fetch the user role info
+      const getRoleInfo = await tx.role.findUnique({
+        where: {
+          roleName: "USER"
+        },
+        select: {
+          id: true
+        }
+      });
+
+      // assign the default user role to newly created user
+      await tx.userRole.create({
+        data: {
+          userId: createdUserdata?.id,
+          roleId: getRoleInfo?.id
+        }
+      });
+
+      return createdUserdata;
+
     });
-    //const {password:_,...otherUserData}=createdUserData;
-    return createdUserData;
+    return result;
   };
 
   fetchUserByEmail = async (email) => {
@@ -33,7 +57,7 @@ class AuthRepository {
           userAgent: sessionData?.userAgent,
           ipAddress: sessionData?.ipAddress,
           deviceInfo: sessionData?.userAgent,
-          lastUsedAt:sessionData?.lastUsedAt,
+          lastUsedAt: sessionData?.lastUsedAt,
           expiresAt: sessionData?.expiresAt,
         },
       });
@@ -246,6 +270,29 @@ class AuthRepository {
       },
       select: {
         id: true,
+        user: {
+          select: {
+            id: true,
+            userRoles: {
+              select: {
+                role: {
+                  select: {
+                    roleName: true,
+                    rolePermissions: {
+                      select: {
+                        permission: {
+                          select: {
+                            permissionCode: true
+                          },
+                        },
+                      },
+                    },
+                  }
+                },
+              },
+            },
+          },
+        },
       },
     });
   };

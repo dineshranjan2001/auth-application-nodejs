@@ -16,8 +16,7 @@ export function errorHandler(err, req, res, next) {
 
     let statusCode = 500;
     let errorMessage = "Internal Server Error";
-    console.log("Path in middleware ",req.path);
-    console.log(err)
+    
     if (err instanceof AppError) {
         if(errorCodeSet.has(err.code) && req.path==="/refresh"){
             clearRefreshTokenCookie(res,{
