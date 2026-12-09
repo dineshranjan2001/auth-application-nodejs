@@ -6,6 +6,7 @@ import authRoutes from "./routes/auth.route.js";
 import roleRoutes from "./routes/role.route.js";
 import rateLimit from "express-rate-limit";
 import { errorHandler } from "./middlewares/errorhandler.middleware.js";
+import samlController from "./controllers/saml.controller.js";
 
 
 
@@ -15,7 +16,8 @@ const app = express();
 app.use(helmet());
 
 app.use(cors({
-    origin: process.env.FRONTEND_URL,
+    // origin: process.env.FRONTEND_URL,
+    origin:"*",
     credentials: true,
 }));
 
@@ -28,7 +30,7 @@ app.use(rateLimit({
     standardHeaders: true,
     legacyHeaders: false,
 }));
-
+app.use("/saml/metadata",samlController.metadata);
 app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/roles",roleRoutes);
 

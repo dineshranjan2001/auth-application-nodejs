@@ -66,7 +66,7 @@ export const generateRefreshToken = () => {
 /**
  * SHA-256 hash of refresh token and return a string
  * @param{string} token- JWT token
- * @returns{string} return hased JWT Refresh token
+ * @returns{string} return hashed JWT Refresh token
  * */ 
 
 export const hashRefreshToken = (token) => {
