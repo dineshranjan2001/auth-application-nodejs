@@ -26,6 +26,8 @@ const spEntityId = requiredEnv("SAML_SP_ENTITY_ID");
 const callbackUrl = requiredEnv("SAML_CALLBACK_URL");
 const idpIssuer = requiredEnv("SAML_IDP_ISSUER");
 const entryPoint = requiredEnv("SAML_IDP_ENTRY_POINT");
+const logoutUrl=requiredEnv("SAML_IDP_LOGOUT_URL")
+const logoutCallBackUrl=requiredEnv("SAML_LOGOUT_CALLBACK_URL");
 
 const privateKey = readCertificate("SAML_SP_PRIVATE_KEY_PATH");
 export const publicCert = readCertificate("SAML_SP_CERT_PATH");
@@ -35,10 +37,12 @@ export const saml = new SAML({
     // Service Provider
     issuer: spEntityId,
     callbackUrl,
+    logoutCallbackUrl:logoutCallBackUrl,
     audience: spEntityId,
 
     // Identity Provider
     entryPoint,
+    logoutUrl,
     idpIssuer,
     idpCert,
 
@@ -63,6 +67,6 @@ export const saml = new SAML({
 
     // NameID
     identifierFormat:
-        "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
+        "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent",
 });
 

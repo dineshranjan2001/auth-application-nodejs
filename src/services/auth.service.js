@@ -3,6 +3,8 @@ import AppError from "../utils/app-error.utils.js";
 import { generateAccessToken, generateRefreshToken, hashRefreshToken } from "../utils/token.utils.js";
 import authRepository from "../repositories/auth.repository.js";
 import { ErrorCode } from "../enums/errorcode.enum.js";
+import { saml } from "../configs/saml.config.js";
+import samlService from "./saml.service.js";
 
 const REFRESH_DAYS = process.env.REFRESH_DAYS;
 
@@ -86,23 +88,80 @@ class AuthService {
     }
 
     logout = async (refreshToken) => {
+        let logoutUrl = null;
+        let samlLogoutFailed = false;
         if (!refreshToken) {
-            return;
+            return {
+                logoutUrl,
+                samlLogoutFailed
+            }
         }
 
         const hashedRefreshToken = hashRefreshToken(refreshToken);
         const getRefreshTokenAndSessionData = await authRepository.fetchRefreshTokenByToken(hashedRefreshToken);
         if (!getRefreshTokenAndSessionData) {
-            return;
+            return {
+                logoutUrl,
+                samlLogoutFailed
+            }
         }
+        const getSessionInfo = getRefreshTokenAndSessionData.session;
+        if (getSessionInfo?.samlIdpIssuer === process.env.SAML_IDP_ISSUER && getSessionInfo?.samlNameId) {
+            const samlProfile = {
+                issuer: session.samlIdpIssuer,
+                nameID: session.samlNameId,
+                nameIDFormat: session.samlNameIdFormat,
+                nameQualifier: session.samlNameQualifier,
+                spNameQualifier: session.samlSpNameQualifier,
+                sessionIndex: session.samlSessionIndex,
+            }
+            const samlLogoutResult = await Promise.allSettled([
+                saml.getLogoutUrlAsync(samlProfile, ""),
+            ]);
+            if (samlLogoutResult[0].status === 'fulfilled') {
+                logoutUrl = samlLogoutResult[0].value
+            } else {
+                samlLogoutFailed = true
+            }
+        }
+
+        // Always revoke local session and refresh tokens.
         await authRepository.updateSessionAndRefreshTokenBySessionId(getRefreshTokenAndSessionData.sessionId);
+        return {
+            logoutUrl,
+            samlLogoutFailed,
+        };
     }
 
     logoutAll = async (userId) => {
         if (!userId) {
             throw new AppError("Unauthorized", 401, ErrorCode.UNAUTHORIZED);
         }
-        await authRepository.fetchAllSessionAndUpdateSessionAndRefreshTokenByUserId(userId);
+        // 1. revoke all local application sessions
+        const logoutAllResult = await authRepository.fetchAllSessionAndUpdateSessionAndRefreshTokenByUserId(userId);
+
+        // 2. terminate all keycloak sessions for this user.
+        if (!logoutAllResult.keycloakUserId) {
+            return {
+                revokedSessionCount: logoutAllResult.revokedSessionCount,
+                keycloakLogout: "not-linked",
+            }
+        }
+
+        const keycloakLogoutResult = await Promise.allSettled([
+            samlService.logoutAll(logoutAllResult?.keycloakUserId)
+        ]);
+
+        if (keycloakLogoutResult[0].status === 'rejected') {
+            return {
+                revokedSessionCount: result.revokedSessionCount,
+                keycloakLogout: "failed",
+            }
+        }
+        return {
+            revokedSessionCount: result.revokedSessionCount,
+            keycloakLogout: "success",
+        };
     }
 
     profile = async (userId) => {

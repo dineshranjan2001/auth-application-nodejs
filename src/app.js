@@ -7,6 +7,7 @@ import roleRoutes from "./routes/role.route.js";
 import rateLimit from "express-rate-limit";
 import { errorHandler } from "./middlewares/errorhandler.middleware.js";
 import samlController from "./controllers/saml.controller.js";
+import path from "node:path";
 
 
 
@@ -30,6 +31,8 @@ app.use(rateLimit({
     standardHeaders: true,
     legacyHeaders: false,
 }));
+
+app.use(express.static(path.resolve("public")));
 app.use("/saml/metadata",samlController.metadata);
 app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/roles",roleRoutes);

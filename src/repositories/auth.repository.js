@@ -3,7 +3,7 @@ import { prisma } from "../configs/prisma-client.config.js";
 class AuthRepository {
   register = async (userData) => {
     const result = await prisma.$transaction(async (tx) => {
-      
+
       //create user data
       const createdUserdata = await tx.user.create({
         data: userData,
@@ -52,14 +52,15 @@ class AuthRepository {
   createSession = async (sessionData, refreshToken) => {
     return await prisma.$transaction(async (tx) => {
       const newSession = await tx.session.create({
-        data: {
-          userId: sessionData?.userId,
-          userAgent: sessionData?.userAgent,
-          ipAddress: sessionData?.ipAddress,
-          deviceInfo: sessionData?.userAgent,
-          lastUsedAt: sessionData?.lastUsedAt,
-          expiresAt: sessionData?.expiresAt,
-        },
+        data: sessionData
+        // data: {
+        //   userId: sessionData?.userId,
+        //   userAgent: sessionData?.userAgent,
+        //   ipAddress: sessionData?.ipAddress,
+        //   deviceInfo: sessionData?.userAgent,
+        //   lastUsedAt: sessionData?.lastUsedAt,
+        //   expiresAt: sessionData?.expiresAt,
+        // },
       });
 
       await tx.refreshToken.create({
@@ -81,6 +82,20 @@ class AuthRepository {
       },
       select: {
         sessionId: true,
+        session: {
+          select: {
+            id: true,
+            userId: true,
+            revokedAt: true,
+            expiresAt: true,
+            samlIdpIssuer: true,
+            samlNameId: true,
+            samlNameIdFormat: true,
+            samlNameQualifier: true,
+            samlSpNameQualifier: true,
+            samlSessionIndex: true,
+          }
+        }
       },
     });
   };
@@ -218,7 +233,17 @@ class AuthRepository {
   };
 
   fetchAllSessionAndUpdateSessionAndRefreshTokenByUserId = async (userId) => {
-    await prisma.$transaction(async (tx) => {
+    return await prisma.$transaction(async (tx) => {
+      const keycloakIdentity = await tx.externalIdentity.findFirst({
+        where: {
+          userId,
+          provider: "KEYCLOAK"
+        },
+        select: {
+          providerUserId: true,
+        }
+      });
+
       const getSessions = await tx.session.findMany({
         where: {
           userId,
@@ -252,6 +277,10 @@ class AuthRepository {
           revokedAt: new Date(),
         },
       });
+      return {
+        keycloakUserId: keycloakIdentity?.providerUserId ?? null,
+        revokedSessionCount: sessionIds.length
+      }
     });
   };
 
