@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 
@@ -5,6 +6,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>SAML Authentication Testing</title>
+
     <style>
         body {
             font-family: Arial, sans-serif;
@@ -18,9 +20,14 @@
             margin-bottom: 8px;
         }
 
+        .actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
         button {
             padding: 12px 18px;
-            margin: 6px;
             border: 0;
             border-radius: 6px;
             cursor: pointer;
@@ -30,6 +37,11 @@
 
         button:hover {
             opacity: 0.85;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
         }
 
         .logout {
@@ -43,106 +55,145 @@
             border-radius: 8px;
             white-space: pre-wrap;
             overflow-wrap: anywhere;
+            min-height: 100px;
         }
     </style>
 </head>
 
 <body>
+
     <h2>SAML Authentication Testing</h2>
+
     <p>Temporary frontend for testing your Express authentication backend.</p>
 
-    <button onclick="samlLogin()">SAML Login</button>
-    <button onclick="getProfile()">Get Profile</button>
-    <button onclick="refreshToken()">Refresh Token</button>
-    <button class="logout" onclick="logout()">Logout</button>
-    <button class="logout" onclick="logoutAll()">Logout All</button>
+    <div class="actions">
+        <button type="button" id="samlLoginBtn">SAML Login</button>
+
+        <button type="button" id="profileBtn">Get Profile</button>
+
+        <button type="button" id="refreshBtn">Refresh Token</button>
+
+        <button type="button" id="logoutBtn" class="logout">Logout</button>
+
+        <button type="button" id="logoutAllBtn" class="logout">Logout All</button>
+    </div>
 
     <h3>Response</h3>
+
     <pre id="output">Waiting for action...</pre>
 
     <script>
-        const API = "/api/v1/auth";
+        "use strict";
+
+        const API = "http://localhost:8000/api/v1/auth";
+
+        const output = document.getElementById("output");
+
+        const loginButton = document.getElementById("samlLoginBtn");
+        const profileButton = document.getElementById("profileBtn");
+        const refreshButton = document.getElementById("refreshBtn");
+        const logoutButton = document.getElementById("logoutBtn");
+        const logoutAllButton = document.getElementById("logoutAllBtn");
+
+        console.log("SAML testing JavaScript loaded successfully");
 
         function show(data) {
-            document.getElementById("output").textContent =
-                typeof data === "string" ? data : JSON.stringify(data, null, 2);
+            output.textContent =
+                typeof data === "string"
+                    ? data
+                    : JSON.stringify(data, null, 2);
         }
 
-        function samlLogin() {
-            window.location.href = `${API}/saml/login`;
-        }
-
-        async function getProfile() {
+        async function handleRequest(url, options = {}) {
             try {
-                const response = await fetch(`${API}/profile`, {
+                show("Processing request...");
+
+                const response = await fetch(url, {
+                    ...options,
                     credentials: "include"
                 });
 
-                const data = await response.json();
-                show({ status: response.status, data });
-            } catch (error) {
-                show(error.message);
-            }
-        }
+                const contentType = response.headers.get("content-type");
 
-        async function refreshToken() {
-            try {
-                const response = await fetch(`${API}/refresh`, {
-                    method: "POST",
-                    credentials: "include"
-                });
+                let data;
 
-                const data = await response.json();
-                show({ status: response.status, data });
-            } catch (error) {
-                show(error.message);
-            }
-        }
-
-        async function logout() {
-            try {
-                const response = await fetch(`${API}/logout`, {
-                    method: "POST",
-                    credentials: "include"
-                });
-
-                const data = await response.json().catch(() => null);
+                if (contentType && contentType.includes("application/json")) {
+                    data = await response.json();
+                } else {
+                    data = await response.text();
+                }
 
                 show({
                     status: response.status,
-                    data,
-                    message: "Check whether the local session and refresh token were revoked."
-                });
-            } catch (error) {
-                show(error.message);
-            }
-        }
-
-        async function logoutAll() {
-            try {
-                const response = await fetch(`${API}/logout-all`, {
-                    method: "POST",
-                    credentials: "include"
-                });
-
-                const data = await response.json().catch(() => null);
-
-                show({
-                    status: response.status,
+                    success: response.ok,
                     data
                 });
+
             } catch (error) {
-                show(error.message);
+                console.error("Request failed:", error);
+                show({
+                    error: error.message
+                });
             }
         }
 
+        // SAML LOGIN
+        loginButton.addEventListener("click", () => {
+            console.log("SAML Login button clicked");
+
+            show("Redirecting to Keycloak...");
+
+            window.location.assign(`${API}/saml/login`);
+        });
+
+        // GET PROFILE
+        profileButton.addEventListener("click", () => {
+            console.log("Get Profile button clicked");
+
+            handleRequest(`${API}/profile`);
+        });
+
+        // REFRESH TOKEN
+        refreshButton.addEventListener("click", () => {
+            console.log("Refresh Token button clicked");
+
+            handleRequest(`${API}/refresh`, {
+                method: "POST"
+            });
+        });
+
+        // LOGOUT
+        logoutButton.addEventListener("click", () => {
+            console.log("Logout button clicked");
+
+            handleRequest(`${API}/logout`, {
+                method: "POST"
+            });
+        });
+
+        // LOGOUT ALL
+        logoutAllButton.addEventListener("click", () => {
+            console.log("Logout All button clicked");
+
+            handleRequest(`${API}/logout-all`, {
+                method: "POST"
+            });
+        });
+
+        // HANDLE LOGIN REDIRECT
         const params = new URLSearchParams(window.location.search);
 
         if (params.has("login")) {
-            show("Returned from SAML login. Now click Get Profile to verify your session.");
+            show("Returned from SAML login. Click Get Profile to verify your session.");
             window.history.replaceState({}, "", window.location.pathname);
         }
-    </script>
-</body>
 
+        if (params.has("logout")) {
+            show("Returned from logout.");
+            window.history.replaceState({}, "", window.location.pathname);
+        }
+
+    </script>
+
+</body>
 </html>

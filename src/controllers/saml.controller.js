@@ -31,12 +31,12 @@ class SamlController {
             path: "/api/v1/auth",
 
         });
-        // return res.redirect(
-        //     `${process.env.FRONTEND_URL}/auth/sso/callback`
-        // );
         return res.redirect(
-            `${process.env.FRONTEND_URL}/saml-test.html?login=success`
+            `${process.env.FRONTEND_URL}/auth/sso/callback`
         );
+        // return res.redirect(
+        //     `${process.env.FRONTEND_URL}/saml-test.html?login=success`
+        // );
     }
 
     logoutCallBack = async (req, res) => {
@@ -66,10 +66,10 @@ class SamlController {
             clearRefreshTokenCookie(res, {
                 path: "/api/v1/auth",
             });
-            // return res.redirect(
-            //     `${process.env.FRONTEND_URL}/login?logout=success`
-            // );
-            return res.redirect(`${process.env.FRONTEND_URL}/saml-test.html?logout=success`);
+            return res.redirect(
+                `${process.env.FRONTEND_URL}/login?logout=success`
+            );
+            //return res.redirect(`${process.env.FRONTEND_URL}/saml-test.html?logout=success`);
         }
         return res.status(400).send(
             "SAMLRequest or SAMLResponse is required"

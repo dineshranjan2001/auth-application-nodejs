@@ -5,10 +5,28 @@ import AppError from "../utils/app-error.utils.js";
 import { generateAccessToken, generateRefreshToken, hashRefreshToken } from "../utils/token.utils.js";
 
 
+const parseDurationToMilliseconds = (value) => {
+    const match = /^(\d+)([smhd])$/.exec(value);
+
+    if (!match) {
+        return null;
+    }
+
+    const amount = Number(match[1]);
+
+    const units = {
+        s: 1000,
+        m: 60 * 1000,
+        h: 60 * 60 * 1000,
+        d: 24 * 60 * 60 * 1000,
+    };
+
+    return amount > 0 ? amount * units[match[2]] : null;
+};
 
 
 class SamlService {
-    #REFRESH_DAYS = process.env.REFRESH_DAYS;
+    #REFRESH_DAYS = parseDurationToMilliseconds(process.env.REFRESH_DAYS);
     #KEYCLOAK_BASE_URL = process.env.KEYCLOAK_BASE_URL.replace(/\/+$/, "");
     #REALM = process.env.KEYCLOAK_REALM;
     #KEYCLOAK_ADMIN_CLIENT_ID = process.env.KEYCLOAK_ADMIN_CLIENT_ID;
